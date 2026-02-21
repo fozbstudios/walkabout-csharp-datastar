@@ -1,0 +1,25 @@
+﻿@{
+    ViewData["Title"] = "Home Page";
+    var audioSrc =Model.IdsToPlay.Count>0&&Model.ReadyToPlay?$"/audio/{Model.IdsToPlay[Model.CurrentIndex]}":"";
+
+}
+@model PlayListParams
+<div id="root" data-signals="@Json.Serialize(Model).ToString().Trim()" data-init="@@get('/LongStream', { openWhenHidden: true})" class="text-center">
+    <pre data-json-signals></pre>
+    <input id="@nameof(Model.Url)" value=@Model.Url data-bind="@nameof(Model.Url)" data-on:input__debounce.200ms="@@post('/submit')">
+    <input id="@nameof(Model.MinutesToFinish)" type="range" min="30" max="120" value=@Model.MinutesToFinish step="6" data-bind="@nameof(Model.MinutesToFinish)">
+    @if (!Model.Valid)
+    {
+        <span style="color:red ">Please enter a valid playlist url</span>
+    }
+    <p data-text="$@nameof(Model.MinutesToFinish)"> </p>
+    @if (Model.DowloadProgress>0 && Model.DowloadProgress<100)
+    {
+        <label data-visbile="$@nameof(Model.DowloadProgress)>=0" for="@nameof(Model.DowloadProgress)">Downloading progress:</label>
+        <progress data-visbile="$@nameof(Model.DowloadProgress)>=0" id="@nameof(Model.DowloadProgress)" value="@Model.DowloadProgress" max="100" min='0'>  </progress>
+
+    }
+        <audio controls id="player"  data-on:ended__delay.1000ms="@@post('/playListItemFinish')"  src='@audioSrc'> </audio>
+    <p data-text="$@nameof(Model.DowloadProgress)"></p>
+</div>
+

@@ -1,0 +1,24 @@
+﻿@model OPFSSaveParams
+<script>
+      // Request or get the OPFS root directory
+    const root = navigator.storage.getDirectory ? await navigator.storage.getDirectory() : null;
+    if (!root) {
+        throw new Error("Your browser does not support OPFS");
+    }
+
+    // Get a file handle in the OPFS root directory
+    const fileHandle = await root.getFileHandle(@Model.VideoId, { create: true });
+
+    // Create a writable stream
+    const writable = await fileHandle.createWritable();
+
+    // Write the bytes to the file
+    await writable.write(@Model.Bytes);
+
+    // Close the stream to persist the file
+    await writable.close();
+
+    console.log(`File @Model.VideoId saved to OPFS successfully!`);
+
+    $DownloadCount++;
+</script>
