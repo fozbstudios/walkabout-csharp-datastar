@@ -32,23 +32,6 @@ namespace Walkabout.Controllers
 
         private readonly IViewRenderService _viewRenderService;
 
-        [GeneratedRegex(@"<script[^>]*>([\s\S]*?)<\/script>", RegexOptions.IgnoreCase, "en-US")]
-        private static partial Regex ScriptTagRegex();
-
-        public string ExtractScriptContent(string html)
-        {
-            var match = ScriptTagRegex().Match(html);
-            if (!match.Success)
-                return string.Empty;
-
-            var g = match.Groups[1];
-
-            ReadOnlySpan<char> jsSpan = html.AsSpan(g.Index, g.Length);
-
-            jsSpan = jsSpan.Trim();
-
-            return jsSpan.ToString();
-        }
 
         [HttpGet("/audio/{fileName}")]
         public IActionResult GetAudio(string fileName)
