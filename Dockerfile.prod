@@ -1,0 +1,60 @@
+# -------------------------------
+# ---------- Runtime Base ----------
+# -------------------------------
+FROM --platform=linux/arm64 mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+
+# Switch to root to install dependencies
+USER root
+WORKDIR /app
+
+# Expose the app port
+EXPOSE 5001
+
+# Install runtime dependencies
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        ffmpeg \
+        python3 \
+        curl && \
+    curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
+        -o /usr/local/bin/yt-dlp && \
+    chmod +x /usr/local/bin/yt-dlp && \
+    rm -rf /var/lib/apt/lists/*
+
+# ASP.NET runtime binding
+ENV ASPNETCORE_URLS=http://0.0.0.0:5001
+
+# Create a non-root user
+RUN useradd -m appuser
+USER appuser
+
+# -------------------------------
+# ---------- Build ----------
+# -------------------------------
+FROM --platform=linux/arm64 mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG BUILD_CONFIGURATION=Release
+
+WORKDIR /src
+COPY ["Walkabout.csproj", "./"]
+RUN dotnet restore "./Walkabout.csproj"
+
+COPY . .
+RUN dotnet build "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/build
+
+# -------------------------------
+# ---------- Publish ----------
+# -------------------------------
+FROM build AS publish
+ARG BUILD_CONFIGURATION=Release
+RUN dotnet publish "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+
+# -------------------------------
+# ---------- Final Image ----------
+# -------------------------------
+FROM base AS final
+
+WORKDIR /app
+COPY --from=publish /app/publish .
+
+# Start the app
+ENTRYPOINT ["dotnet", "Walkabout.dll"]

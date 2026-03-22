@@ -1,25 +1,22 @@
-﻿{
-  "$schema": "https://json.schemastore.org/launchsettings.json",
+{
   "profiles": {
-    "http": {
-      "commandName": "Project",
-      "dotnetRunMessages": true,
+    "Podman": {
+    "Logging": {
+  "LogLevel": {
+    "Default": "Info"
+  }
+},
+      "commandName": "Docker",
       "launchBrowser": true,
-      "applicationUrl": "http://localhost:5246",
+      "launchUrl": "http://localhost:5001",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
-      }
-    },
-    "https": {
-      "commandName": "Project",
-      "dotnetRunMessages": true,
-      "launchBrowser": true,
-      "browserArgs": "--auto-open-devtools-for-tabs --user-data-dir=%tm%", // Chrome/Edge flag
-      "applicationUrl": "https://localhost:7119;http://localhost:5246",
-      "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
-      }
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_HTTP_PORTS": "8080"
+      },
+      "httpPort": 5001,
+      "useProxy": false,
+      "containerRunArguments": "-v uploads:/app/uploads:Z",
+      "containerName": "walkaboutDev"
     }
-  },
-
+  }
 }
