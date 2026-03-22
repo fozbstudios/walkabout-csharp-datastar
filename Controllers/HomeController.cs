@@ -1,29 +1,17 @@
-using AngleSharp.Dom;
-using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Mvc;
 using StarFederation.Datastar.DependencyInjection;
 using System.Diagnostics;
-using System.IO;
-using System.Net.Http;
-using System.Reflection.Metadata;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using Walkabout.Models;
 using YoutubeDLSharp;
-using YoutubeDLSharp.Options;
-using YoutubeExplode;
-using YoutubeExplode.Exceptions;
-using YoutubeExplode.Videos.Streams;
-using YtdlpDotNet;
 
 namespace Walkabout.Controllers
 {
     public partial class HomeController : Controller
     {
         public required IDatastarService _datastarService;
+        private IBackgroundTaskQueue _queue;
         public required ISseChannel _chan;
-        private static readonly string AUDIO_DIR=Path.Combine( Directory.GetCurrentDirectory(),"uploads");
+        private static readonly string AUDIO_DIR=Path.Combine( Environment.GetEnvironmentVariable("UPLOAD_ROOT") ??"","uploads");
 
 
 
@@ -51,9 +39,10 @@ namespace Walkabout.Controllers
             return PhysicalFile(audioPath, "audio/mp3",enableRangeProcessing:true);
         }
 
-        public HomeController(IDatastarService datastarService, ISseChannel chan, IViewRenderService renderService)
+        public HomeController(IDatastarService datastarService, ISseChannel chan, IBackgroundTaskQueue queue, IViewRenderService renderService)
         {
             _datastarService = datastarService;
+            _queue = queue;
             _chan = chan;
             _viewRenderService = renderService;
         }
@@ -64,48 +53,14 @@ namespace Walkabout.Controllers
         [HttpPost("/submit")]
         public async Task<IActionResult> Submit(CancellationToken tok)
         {
-            var tempFiles = new List<string>();
             var playlistParams = await _datastarService.ReadSignalsAsync<PlayListParams>();
 
-            try
+            await _queue.QueueAsync(async ct =>
             {
-               ProcessPlaylist(tok, playlistParams);
-            }
-            
-            catch (OperationCanceledException)
-            {
-                Console.WriteLine("Operation was canceled.");
-            }
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(tok, ct);
+                await ProcessPlaylist(linkedCts.Token, playlistParams);
+            });
 
-            catch (YoutubeExplodeException)
-            {
-                Index(playlistParams);
-                
-                throw;
-            }
-            finally
-            {
-                //foreach (var file in tempFiles)
-                //{
-
-                //    try
-                //    {
-                //        if (System.IO.File.Exists(file))
-                //        {
-                //            System.IO.File.Delete(file);
-                //            Console.WriteLine("File deleted.");
-                //        }
-                //        else
-                //        {
-                //            Console.WriteLine("File not found.");
-                //        }
-                //    }
-                //    catch (Exception)
-                //    {
-
-                //    }
-                //}
-            }
             return Accepted();
         }
 
@@ -154,14 +109,9 @@ namespace Walkabout.Controllers
             }
             var ytdl = new YoutubeDL();
             Console.WriteLine($"ytdlp: {ytdl.YoutubeDLPath} ffmpeg {ytdl.FFmpegPath} python {ytdl.FFmpegPath}");
-            // set the path of yt-dlp and FFmpeg if they're not in PATH or current directory
-            //ytdl.YoutubeDLPath = YTDLP;
-            //ytdl.FFmpegPath = FFMPEG;
-            // optional: set a different download folder
             ytdl.OutputFolder = AUDIO_DIR;
             ytdl.OutputFileTemplate = "%(id)s.%(ext)s";
             //_datastarService.PatchSignalsAsync(new { playlistParams.DowloadProgress });
-            throw new Exception("test");
             var playlistData = ytdl.RunVideoDataFetch(playlistParams.Url).Result.Data.Entries;
             playlistParams.IdsToPlay = [.. playlistData.Select(d => $"{d.ID}.mp3")];
             playlistParams.PlaylistDurationMinutes = (int)playlistData.Sum(d => (d?.Duration??0) / 60);
@@ -201,8 +151,8 @@ namespace Walkabout.Controllers
                         double overall = progresses.Average();
                         int percent = (int)Math.Round(overall * 100);
 
-                        playlistParams.DowloadProgress = percent;
-                        _ = UpdateUiAsync(playlistParams);
+                        //playlistParams.DowloadProgress = percent;
+                        //_ = UpdateUiAsync(playlistParams);
                     });
                 })
                 .ToArray();

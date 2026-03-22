@@ -6,6 +6,7 @@
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
     <File Path="IViewRenderService.cs" />
+    <File Path="QueueWorker.cs" />
   </Folder>
   <Project Path="Walkabout.csproj">
     <Platform Solution="*|x64" Project="x64" />

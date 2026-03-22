@@ -11,7 +11,7 @@
       "launchUrl": "http://localhost:5001",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ASPNETCORE_HTTP_PORTS": "8080"
+        "ASPNETCORE_HTTP_PORTS": "5001"
       },
       "httpPort": 5001,
       "useProxy": false,

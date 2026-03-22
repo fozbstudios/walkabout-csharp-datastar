@@ -5,7 +5,7 @@ function Notify-InputRequired {
 }
 
 # Build + package steps
-podman rmi walkabout:prod 
+# podman rmi walkabout:prod 
 podman buildx build -f Dockerfile.prod --platform linux/arm64 -t walkabout:prod --load . 
 
 if ($LASTEXITCODE -ne 0) {

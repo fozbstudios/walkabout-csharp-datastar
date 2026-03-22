@@ -1,10 +1,14 @@
 namespace Walkabout
 {
+    using Microsoft.AspNetCore.Builder;
+    using Microsoft.AspNetCore.Diagnostics;
     using Microsoft.AspNetCore.Hosting.Server;
     using Microsoft.AspNetCore.Hosting.Server.Features;
     using Microsoft.AspNetCore.ResponseCompression;
+    using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.Logging;
     using StarFederation.Datastar.DependencyInjection;
+    using System;
     using System.Diagnostics;
     using System.IO.Compression;
 
@@ -12,15 +16,30 @@ namespace Walkabout
     {
         public static void Main(string[] args)
         {
+            // 🔥 Catch truly fatal process-level exceptions
+            AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
+            {
+                Console.WriteLine("=== FATAL DOMAIN EXCEPTION ===");
+                Console.WriteLine(e.ExceptionObject?.ToString());
+                Console.WriteLine("================================");
+            };
+
+            TaskScheduler.UnobservedTaskException += (sender, e) =>
+            {
+                Console.WriteLine("=== UNOBSERVED TASK EXCEPTION ===");
+                Console.WriteLine(e.Exception.ToString());
+                Console.WriteLine("=================================");
+            };
+
             try
             {
                 var builder = WebApplication.CreateBuilder(args);
 
-                // Logging to console (important for Docker)
+                // 🔥 Force console logging
                 builder.Logging.ClearProviders();
                 builder.Logging.AddConsole();
-
-                // Adds Datastar as a service
+                builder.Logging.SetMinimumLevel(LogLevel.Trace);
+                // Services
                 builder.Services.AddDatastar();
 
                 builder.Services.AddMvcCore().AddJsonOptions(jsonOptions =>
@@ -30,6 +49,8 @@ namespace Walkabout
 
                 builder.Services.AddSingleton<IViewRenderService, ViewRenderService>();
                 builder.Services.AddSingleton<ISseChannel, SseChannel>();
+                builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>();
+                builder.Services.AddHostedService<QueueWorker>();
 
                 builder.Services.AddResponseCompression(options =>
                 {
@@ -49,7 +70,26 @@ namespace Walkabout
 
                 var logger = app.Services.GetRequiredService<ILogger<Program>>();
 
-                // 🔥 Global exception logging middleware
+                // 🔥 Built-in global exception handler (catches what middleware may miss)
+                app.UseExceptionHandler(errorApp =>
+                {
+                    errorApp.Run(async context =>
+                    {
+                        var feature = context.Features.Get<IExceptionHandlerPathFeature>();
+
+                        if (feature?.Error != null)
+                        {
+                            logger.LogError(feature.Error, "GLOBAL EXCEPTION HANDLER");
+                            Console.WriteLine("=== GLOBAL EXCEPTION ===");
+                            Console.WriteLine(feature.Error.ToString());
+                            Console.WriteLine("========================");
+                        }
+
+                        context.Response.StatusCode = 500;
+                    });
+                });
+
+                // 🔥 Your middleware (still useful for visibility)
                 app.Use(async (context, next) =>
                 {
                     try
@@ -59,13 +99,14 @@ namespace Walkabout
                     catch (Exception ex)
                     {
                         logger.LogError(ex, "Unhandled HTTP request exception");
+
                         Console.WriteLine("=== UNHANDLED REQUEST EXCEPTION ===");
                         Console.WriteLine(ex.ToString());
                         Console.WriteLine("==================================");
+
                         throw;
                     }
                 });
-
 
                 app.UseRouting();
 
@@ -78,7 +119,7 @@ namespace Walkabout
 
                 app.UseResponseCompression();
 
-                // Debug startup info
+                // 🔥 Debug startup info
                 Console.WriteLine("=== STARTUP INFO ===");
                 string path = Directory.GetCurrentDirectory();
                 Console.WriteLine($"Working Directory: {path}");
@@ -88,6 +129,8 @@ namespace Walkabout
                     Console.WriteLine(entry);
                 }
                 Console.WriteLine("====================");
+
+                
 
                 app.Run();
             }
@@ -99,6 +142,5 @@ namespace Walkabout
                 throw;
             }
         }
-
     }
 }

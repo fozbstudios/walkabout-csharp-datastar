@@ -39,14 +39,14 @@ COPY ["Walkabout.csproj", "./"]
 RUN dotnet restore "./Walkabout.csproj"
 
 COPY . .
-RUN dotnet build "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/build
+RUN dotnet build -maxcpucount "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/build
 
 # -------------------------------
 # ---------- Publish ----------
 # -------------------------------
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
-RUN dotnet publish "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+RUN dotnet publish  -maxcpucount --no-incremental "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
 
 # -------------------------------
 # ---------- Final Image ----------
@@ -55,6 +55,6 @@ FROM base AS final
 
 WORKDIR /app
 COPY --from=publish /app/publish .
-
+ENV UPLOAD_ROOT=/home/appuser
 # Start the app
 ENTRYPOINT ["dotnet", "Walkabout.dll"]

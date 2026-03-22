@@ -28,12 +28,12 @@ COPY ["Walkabout.csproj", "."]
 RUN dotnet restore "./Walkabout.csproj"
 COPY . .
 WORKDIR "/src/."
-RUN dotnet build "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/build
+RUN dotnet build -maxcpucount --no-incremental    "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/build
 
 # This stage is used to publish the service project
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
-RUN dotnet publish "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+RUN dotnet publish -maxcpucount --no-incremental  "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
 
 # This stage is used in production
 FROM base AS final
