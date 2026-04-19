@@ -57,7 +57,7 @@ podman run -d \
 # Generate systemd service for auto-start
 # -------------------------------
 echo "Generating systemd units..."
-podman generate systemd --name $POD_NAME --files --new
+podman generate  --name $POD_NAME --files --new
 
 echo "Moving systemd units to /etc/systemd/system/..."
 sudo mv pod-$POD_NAME.service container-$CONTAINER_NAME.service /etc/systemd/system/

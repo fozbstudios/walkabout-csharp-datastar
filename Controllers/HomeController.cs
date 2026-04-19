@@ -1,8 +1,10 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.StaticFiles;
 using StarFederation.Datastar.DependencyInjection;
 using System.Diagnostics;
 using Walkabout.Models;
 using YoutubeDLSharp;
+using YoutubeDLSharp.Options;
 
 namespace Walkabout.Controllers
 {
@@ -11,7 +13,7 @@ namespace Walkabout.Controllers
         public required IDatastarService _datastarService;
         private IBackgroundTaskQueue _queue;
         public required ISseChannel _chan;
-        private static readonly string AUDIO_DIR=Path.Combine( Environment.GetEnvironmentVariable("UPLOAD_ROOT") ??"","uploads");
+        private static readonly string AUDIO_DIR = Path.Combine(Environment.GetEnvironmentVariable("UPLOAD_ROOT") ?? "", "uploads");
 
 
 
@@ -21,6 +23,7 @@ namespace Walkabout.Controllers
         [HttpGet("/audio/{fileName}")]
         public IActionResult GetAudio(string fileName)
         {
+
             foreach (var entry in Directory.GetFileSystemEntries(AUDIO_DIR))
             {
                 Console.WriteLine(entry);
@@ -31,12 +34,20 @@ namespace Walkabout.Controllers
             // Prevent directory traversal attacks
             fileName = Path.GetFileName(fileName);
 
-            var audioPath = Path.Combine(AUDIO_DIR, fileName);
+            var audioPath = Path.GetFullPath(Path.Combine(AUDIO_DIR, fileName));
 
             if (!System.IO.File.Exists(audioPath))
                 return NotFound();
+            // 1. Initialize the provider
+            var provider = new FileExtensionContentTypeProvider();
 
-            return PhysicalFile(audioPath, "audio/mp3",enableRangeProcessing:true);
+            // 2. Try to get the correct MIME type based on the extension
+            if (!provider.TryGetContentType(audioPath, out string contentType))
+            {
+                // Fallback if the extension is unknown
+                contentType = "application/octet-stream";
+            }
+            return PhysicalFile(audioPath, contentType, enableRangeProcessing: true);
         }
 
         public HomeController(IDatastarService datastarService, ISseChannel chan, IBackgroundTaskQueue queue, IViewRenderService renderService)
@@ -76,64 +87,90 @@ namespace Walkabout.Controllers
 
 
                 await SetPlaybackRate(playlistParams);
-               await _chan.Chan.Writer.WriteAsync(new JSFragment { S =  "document.getElementById('player').play()" });
+                await _chan.Chan.Writer.WriteAsync(new JSFragment { S = "document.getElementById('player').play()" });
 
             }
             return Accepted();
         }
-
+        private bool IsFileLocked(string filePath)
+        {
+            try
+            {
+                using var stream = System.IO.File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.None);
+                // If we can open it exclusively, it's NOT locked.
+                return false;
+            }
+            catch (IOException)
+            {
+                // The file is currently being written to or processed.
+                return true;
+            }
+        }
         private async Task SetPlaybackRate(PlayListParams playlistParams)
         {
-            playlistParams.PlaybackRate = (double)playlistParams.PlaylistDurationMinutes / (playlistParams?.MinutesToFinish ?? playlistParams.PlaylistDurationMinutes);
 
             await _chan.Chan.Writer.WriteAsync(new JSFragment { S = $"document.getElementById('player').playbackRate={playlistParams.PlaybackRate}" });
             await UpdateUiAsync(playlistParams);
         }
-
-        private async Task ProcessPlaylist(CancellationToken tok, PlayListParams? playlistParams)
+        private async Task ProcessPlaylist(CancellationToken tok, PlayListParams? playlistParams) 
         {
-            Console.WriteLine($"receoved {playlistParams}");
+            Console.WriteLine($"received {playlistParams}");
+
             playlistParams.PlaylistDurationMinutes = 0;
             playlistParams.CurrentIndex = 0;
             playlistParams.IdsToPlay.Clear();
-            Directory.CreateDirectory(AUDIO_DIR);
-            System.IO.DirectoryInfo di = new DirectoryInfo(AUDIO_DIR);
 
-            foreach (FileInfo file in di.GetFiles())
+            Directory.CreateDirectory(AUDIO_DIR);
+
+            var di = new DirectoryInfo(AUDIO_DIR);
+            foreach (var file in di.GetFiles()) file.Delete();
+            foreach (var dir in di.GetDirectories()) dir.Delete(true);
+
+            var ytdl = new YoutubeDL
             {
-                file.Delete();
-            }
-            foreach (DirectoryInfo dir in di.GetDirectories())
-            {
-                dir.Delete(true);
-            }
-            var ytdl = new YoutubeDL();
-            Console.WriteLine($"ytdlp: {ytdl.YoutubeDLPath} ffmpeg {ytdl.FFmpegPath} python {ytdl.FFmpegPath}");
-            ytdl.OutputFolder = AUDIO_DIR;
-            ytdl.OutputFileTemplate = "%(id)s.%(ext)s";
-            //_datastarService.PatchSignalsAsync(new { playlistParams.DowloadProgress });
-            var playlistData = ytdl.RunVideoDataFetch(playlistParams.Url).Result.Data.Entries;
-            playlistParams.IdsToPlay = [.. playlistData.Select(d => $"{d.ID}.mp3")];
-            playlistParams.PlaylistDurationMinutes = (int)playlistData.Sum(d => (d?.Duration??0) / 60);
-            var progresses = new double[playlistData.Length];
-            double lastOverall = 0;
+                OutputFolder = AUDIO_DIR,
+                // Match the conversion format to avoid "extensionless" files
+                OutputFileTemplate = "%(id)s.%(ext)s"
+
+
+            };
+
+            var result = await ytdl.RunVideoDataFetch(playlistParams.Url);
+            var playlistData = result.Data.Entries;
+            int count = playlistData.Length;
+
+            playlistParams.IdsToPlay = [.. playlistData.Select(d => $"{d.ID}.opus")];
+            playlistParams.PlaylistDurationMinutes = (int)playlistData.Sum(d => (d?.Duration ?? 0) / 60);
+            await SetPlaybackRate(playlistParams);
+            // --- Integer-based Progress Tracking ---
+            // We treat 10,000 units as 100% per file. 
+            // Total units for the whole playlist = count * 10,000.
+            int[] progresses = new int[count];
+            long totalUnitsProgress = 0;
+            int lastPercent = 0;
 
             var tasks = playlistData
                 .Select((item, index) =>
                 {
                     var progress = new Progress<DownloadProgress>(p =>
                     {
-                        progresses[index] = p.Progress;
+                        // Convert 0.0-1.0 to 0-10,000
+                        int currentFileUnits = (int)(p.Progress * 10000);
+                        int prev = progresses[index];
+                        int delta = currentFileUnits - prev;
 
-                        double overall = progresses.Average();
+                        if (delta <= 0) return;
 
-                        if (overall <= lastOverall)
-                            return;
+                        progresses[index] = currentFileUnits;
 
-                        lastOverall = overall;
+                        // Native Interlocked.Add on long (no custom wrapper needed)
+                        long newTotalUnits = Interlocked.Add(ref totalUnitsProgress, delta);
 
-                        int percent = (int)Math.Round(overall * 100);
-
+                        // Calculate percentage based on total possible units
+                        int percent = (int)(newTotalUnits / (count * 100));
+                        if (percent <= lastPercent) return;
+                        percent = Math.Min(percent, 100);
+                        lastPercent = percent;
                         playlistParams.DowloadProgress = percent;
                         _ = UpdateUiAsync(playlistParams);
                     });
@@ -142,47 +179,41 @@ namespace Walkabout.Controllers
                     {
                         await ytdl.RunAudioDownload(
                             item.Url,
-                            format: YoutubeDLSharp.Options.AudioConversionFormat.Mp3,
+                            overrideOptions: new OptionSet() { Print = new[] { "after_move:filepath" } },
+                            format: YoutubeDLSharp.Options.AudioConversionFormat.Opus,
                             ct: tok,
                             progress: progress);
 
-                        progresses[index] = 1.0;
-
-                        double overall = progresses.Average();
-                        int percent = (int)Math.Round(overall * 100);
-
-                        //playlistParams.DowloadProgress = percent;
-                        //_ = UpdateUiAsync(playlistParams);
-                    });
+                    }, tok);
                 })
                 .ToArray();
 
-            await Task.WhenAll(tasks);
+            try
+            {
+                await Task.WhenAll(tasks);
+            }
+            catch (OperationCanceledException)
+            {
+                await UpdateUiAsync(playlistParams);
+                return;
+            }
+            foreach (var id in playlistParams.IdsToPlay)
+            {
+                var path = Path.Combine(AUDIO_DIR, id);
+                int maxRetries = 10;
+                int delayMs = 500;
+
+                // Loop while the file IS locked
+                while (!System.IO.File.Exists(path)&&IsFileLocked(path) && maxRetries > 0)
+                {
+                    await Task.Delay(delayMs);
+                    maxRetries--;
+                }
+            }
 
             playlistParams.DowloadProgress = 100;
-            playlistParams.Valid = true;
-            playlistParams.ReadyToPlay = true;
-            await UpdateUiAsync(playlistParams);
-            await SetPlaybackRate(playlistParams);
-            //using (FileSystemWatcher watcher = new FileSystemWatcher())
-            //{
-            //    watcher.Path = pathToWatch;
+            _ = UpdateUiAsync(playlistParams);
 
-            //    // Watch for changes in LastWrite times, and the renaming of files or directories
-            //    watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.DirectoryName;
-
-            //    // Watch for all files or specify a filter, e.g., "*.txt"
-            //    watcher.Filter = "*.mp3";
-
-            //    // Add event handlers
-            //    watcher.Created += VideoDownloaded;
-
-            //    // Begin watching
-            //    watcher.EnableRaisingEvents = true;
-
-            //    Console.WriteLine($"Monitoring changes in {pathToWatch}. Press 'q' to quit.");
-            //    while (Console.Read() != 'q') ;
-            //}
         }
 
         private void VideoDownloaded(object sender, FileSystemEventArgs e)

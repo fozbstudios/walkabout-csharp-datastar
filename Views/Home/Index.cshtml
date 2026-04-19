@@ -1,6 +1,6 @@
 ﻿@{
     ViewData["Title"] = "Home Page";
-    var audioSrc =Model.IdsToPlay.Count>0&&Model.ReadyToPlay?$"/audio/{Model.IdsToPlay[Model.CurrentIndex]}":"";
+    var audioSrc =Model.ReadyToPlay?$"/audio/{Model.IdsToPlay[Model.CurrentIndex]}":"";
 
 }
 @model PlayListParams
@@ -19,7 +19,7 @@
         <progress data-visbile="$@nameof(Model.DowloadProgress)>=0" id="@nameof(Model.DowloadProgress)" value="@Model.DowloadProgress" max="100" min='0'>  </progress>
 
     }
-        <audio controls id="player"  data-on:ended__delay.1000ms="@@post('/playListItemFinish')"  src='@audioSrc'> </audio>
+    <audio controls id="player" data-on:ended__delay.1000ms="@@post('/playListItemFinish')" data-on:playing="el.playbackRate=@Model.PlaybackRate" src='@audioSrc'> </audio>
     <p data-text="$@nameof(Model.DowloadProgress)"></p>
 </div>
 

@@ -20,20 +20,11 @@ RUN apt-get update && \
 # but ensure your 'uploads' folder permissions match this UID.
 USER $APP_UID
 
-# This stage is used to build the service project
-FROM --platform=linux/amd64 mcr.microsoft.com/dotnet/sdk:10.0 AS build
-ARG BUILD_CONFIGURATION=Release
-WORKDIR /src
-COPY ["Walkabout.csproj", "."]
-RUN dotnet restore "./Walkabout.csproj"
-COPY . .
-WORKDIR "/src/."
-RUN dotnet build -maxcpucount --no-incremental    "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/build
 
 # This stage is used to publish the service project
-FROM build AS publish
+FROM --platform=linux/amd64 mcr.microsoft.com/dotnet/sdk:10.0 AS publish
 ARG BUILD_CONFIGURATION=Release
-RUN dotnet publish -maxcpucount --no-incremental  "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+RUN dotnet publish -maxcpucount "./Walkabout.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
 
 # This stage is used in production
 FROM base AS final
