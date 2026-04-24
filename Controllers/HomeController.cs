@@ -204,7 +204,7 @@ namespace Walkabout.Controllers
                 int delayMs = 500;
 
                 // Loop while the file IS locked
-                while (!System.IO.File.Exists(path)&&IsFileLocked(path) && maxRetries > 0)
+                while ((!System.IO.File.Exists(path)||IsFileLocked(path)) )
                 {
                     await Task.Delay(delayMs);
                     maxRetries--;
